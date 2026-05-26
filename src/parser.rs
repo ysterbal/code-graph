@@ -16,7 +16,7 @@ pub fn parse_file(
     code: &str,
     checksum: &str,
     graph: &mut CodeGraph,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<Vec<CallSite>, Box<dyn std::error::Error>> {
     let ext = std::path::Path::new(path)
         .extension()
         .and_then(|e| e.to_str())
@@ -46,7 +46,7 @@ pub fn parse_code(
     language: tree_sitter::Language,
     language_name: &str,
     graph: &mut CodeGraph,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<Vec<CallSite>, Box<dyn std::error::Error>> {
     let mut parser = Parser::new();
     parser.set_language(&language)?;
 
@@ -71,9 +71,9 @@ pub fn parse_code(
         checksum: checksum.to_string(),
     });
 
-    traverse_and_extract(&mut root.walk(), code, path, graph, None, None)?;
+    let calls = traverse_and_extract(&mut root.walk(), code, path, graph, None, None)?;
 
-    Ok(())
+    Ok(calls)
 }
 
 fn is_class_node(kind: &str) -> bool {
@@ -105,6 +105,92 @@ fn is_import_node(kind: &str) -> bool {
     )
 }
 
+/// Tracks unresolved function calls during parsing
+pub struct CallSite {
+    pub caller_id: String,
+    pub called_name: String,
+    pub file_path: String,
+}
+
+/// Resolve imports by matching function names to actual files
+pub fn resolve_imports(
+    graph: &mut CodeGraph,
+    all_unresolved_calls: Vec<CallSite>,
+    all_files: &[String],
+) -> Result<Vec<CallSite>, Box<dyn std::error::Error>> {
+    let mut unresolved = Vec::new();
+
+    for call_site in all_unresolved_calls {
+        let mut resolved = false;
+
+        // Try direct name match
+        for file_path in all_files {
+            let filename = std::path::Path::new(file_path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+
+            if filename == call_site.called_name {
+                // Found matching file, create call edge
+                let target_id = format!("{}:{}", file_path, call_site.called_name);
+                graph.add_call_edge(&call_site.caller_id, &target_id);
+                resolved = true;
+                break;
+            }
+        }
+
+        if !resolved {
+            unresolved.push(call_site);
+        }
+    }
+
+    Ok(unresolved)
+}
+
+/// Extract function name from C/C++ function definition
+#[allow(dead_code)]
+fn extract_c_function_name(node: &tree_sitter::Node, code: &str) -> Option<String> {
+    // Strategy 1: Find identifier before parameter_list (common in C)
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "parameter_list" {
+            if let Some(prev) = child.prev_sibling() {
+                if prev.kind() == "identifier" {
+                    return prev.utf8_text(code.as_bytes()).ok().map(|s| s.to_string());
+                }
+            }
+        }
+    }
+
+    // Strategy 2: Find any identifier in the node
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "identifier" {
+            return child.utf8_text(code.as_bytes()).ok().map(|s| s.to_string());
+        }
+    }
+
+    None
+}
+
+/// Detect C struct/union definitions  
+#[allow(dead_code)]
+fn is_struct_node(kind: &str) -> bool {
+    matches!(kind, "struct_specifier" | "struct_definition")
+}
+
+/// Extract struct name from definition
+#[allow(dead_code)]
+fn extract_struct_name(node: &tree_sitter::Node, code: &str) -> Option<String> {
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if child.kind() == "identifier" {
+            return child.utf8_text(code.as_bytes()).ok().map(|s| s.to_string());
+        }
+    }
+    None
+}
+
 fn is_call_node(kind: &str) -> bool {
     matches!(kind, "call" | "call_expression")
 }
@@ -116,7 +202,9 @@ fn traverse_and_extract(
     graph: &mut CodeGraph,
     current_function: Option<String>,
     current_class: Option<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<Vec<CallSite>, Box<dyn std::error::Error>> {
+    let mut all_calls: Vec<CallSite> = Vec::new();
+
     loop {
         let node = cursor.node();
         let mut next_function = current_function.clone();
@@ -267,7 +355,7 @@ fn traverse_and_extract(
         }
 
         if cursor.goto_first_child() {
-            traverse_and_extract(
+            let child_calls = traverse_and_extract(
                 cursor,
                 code,
                 path,
@@ -275,6 +363,7 @@ fn traverse_and_extract(
                 next_function.clone(),
                 next_class.clone(),
             )?;
+            all_calls.extend(child_calls);
             cursor.goto_parent();
         }
 
@@ -283,7 +372,7 @@ fn traverse_and_extract(
         }
     }
 
-    Ok(())
+    Ok(all_calls)
 }
 
 #[cfg(test)]

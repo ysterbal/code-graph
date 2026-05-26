@@ -8,14 +8,14 @@ The parser currently supports **8 programming languages**:
 
 | Language | File | Parser Support |
 |----------|------|----------------|
-| ✅ Python | `sample.py` | Full support - classes, methods, functions |
-| ✅ Rust | `sample.rs` | Full support - structs, impl blocks, methods |
-| ✅ JavaScript | `sample.js` | Full support - classes, methods, functions |
-| ✅ TypeScript | `sample.ts` | Full support - classes, interfaces, methods |
-| ✅ Go | `sample.go` | Full support - structs, functions, methods |
-| ✅ Java | `sample.py` | Full support - classes, methods, constructors |
-| ⚠️ C | `sample.c` | Limited support - basic function extraction |
-| ⚠️ C++ | `sample.cpp` | Limited support - class detection |
+| Python | `sample.py` | Full support - classes, methods, functions |
+| Rust | `sample.rs` | Full support - structs, impl blocks, methods |
+| JavaScript | `sample.js` | Full support - classes, methods, functions |
+| TypeScript | `sample.ts` | Full support - classes, interfaces, methods |
+| Go | `sample.go` | Full support - structs, functions, methods |
+| Java | `sample.java` | Full support - classes, methods, constructors |
+| C | `sample.c` | Limited support - basic function extraction |
+| C++ | `sample.cpp` | Limited support - class detection |
 
 ## Sample Descriptions
 
@@ -110,13 +110,13 @@ To test parsing for a specific language:
 
 ```bash
 # Parse a single file
-cargo run --bin code-graph-tool -- --path ./test_samples/sample.py
+cargo run --bin code-graph -- --path ./test_samples/sample.py
 
 # Query specific nodes
-cargo run --bin code-graph-tool -- --target "sample.py:CodeParser"
+cargo run --bin code-graph -- --target "sample.py:CodeParser"
 
 # Discover functions by name
-cargo run --bin code-graph-tool -- --discover-name "add_user" --search-only
+cargo run --bin code-graph -- --discover-name "add_user" --search-only
 ```
 
 ## Unit Tests
@@ -146,7 +146,7 @@ cargo test test_extracts_java_classes_and_methods
 
 ## Parser Limitations
 
-### Full Support ✅
+### Full Support
 - **Python**: Complete AST extraction for all constructs
 - **Rust**: Full support for structs, impl blocks, and generics
 - **JavaScript**: ES6+ features including classes and arrow functions
@@ -154,7 +154,7 @@ cargo test test_extracts_java_classes_and_methods
 - **Go**: Structs, methods, and standard library patterns
 - **Java**: Complete class structure with inheritance
 
-### Limited Support ⚠️
+### Limited Support
 - **C**: Basic function extraction; struct field parsing is limited
 - **C++**: Class detection works well, but method extraction within classes has limitations
 
