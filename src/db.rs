@@ -249,6 +249,33 @@ pub async fn clear_file_state(pool: &SqlitePool, file_path: &str) -> Result<(), 
     Ok(())
 }
 
+/// Calculate relevance score for a node based on depth and edge types
+fn calculate_relevance(min_depth: i64, edge_types: &Option<String>) -> f64 {
+    let mut score = 100.0; // Base score
+
+    // Closer nodes are more relevant (exponential decay)
+    let depth_factor = 1.0 / (min_depth as f64 + 1.0);
+    score *= depth_factor;
+
+    // Boost based on edge types
+    if let Some(types) = edge_types {
+        // Direct calls are most relevant
+        if types.contains("Calls") {
+            score *= 2.0;
+        }
+        // Imports are highly relevant for understanding dependencies
+        if types.contains("Imports") {
+            score *= 1.5;
+        }
+        // Inheritance relationships are relevant
+        if types.contains("InheritsFrom") {
+            score *= 1.3;
+        }
+    }
+
+    score
+}
+
 pub async fn get_dependency_context(
     pool: &SqlitePool,
     node_id: &str,
@@ -286,6 +313,55 @@ pub async fn get_dependency_context(
         .fetch_all(pool)
         .await?;
 
+    // Calculate relevance scores for each node (simplified - no edge type tracking)
+    #[allow(dead_code)]
+    struct NodeRelevance {
+        id: String,
+        node_type: String,
+        file_path: Option<String>,
+        line: Option<i64>,
+        end_line: Option<i64>,
+        signature: Option<String>,
+        min_depth: i64,
+        relevance_score: f64,
+    }
+
+    let mut nodes_with_relevance = Vec::new();
+
+    for row in rows {
+        let id: String = row.try_get("id")?;
+        let node_type: String = row.try_get("node_type")?;
+        let file_path: Option<String> = row.try_get("file_path")?;
+        let line: Option<i64> = row.try_get("line")?;
+        let end_line: Option<i64> = row.try_get("end_line")?;
+        let signature: Option<String> = row.try_get("signature")?;
+        let min_depth: i64 = row.try_get("min_depth")?;
+
+        // Calculate relevance score based on depth only (edge type tracking would require separate queries)
+        let relevance_score = calculate_relevance(min_depth, &None);
+
+        nodes_with_relevance.push(NodeRelevance {
+            id,
+            node_type,
+            file_path,
+            line,
+            end_line,
+            signature,
+            min_depth,
+            relevance_score,
+        });
+    }
+
+    // Sort by relevance score (highest first), then by depth
+    nodes_with_relevance.sort_by(|a, b| {
+        // Primary: relevance score (descending)
+        b.relevance_score
+            .partial_cmp(&a.relevance_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            // Secondary: depth (ascending) for ties
+            .then_with(|| a.min_depth.cmp(&b.min_depth))
+    });
+
     struct NodeContext {
         node_type: String,
         file_path: Option<String>,
@@ -298,18 +374,12 @@ pub async fn get_dependency_context(
     let mut nodes = Vec::new();
     let mut total_estimated_tokens = 0;
 
-    for row in rows {
-        let id: String = row.try_get("id")?;
-        let node_type: String = row.try_get("node_type")?;
-        let file_path: Option<String> = row.try_get("file_path")?;
-        let line: Option<i64> = row.try_get("line")?;
-        let end_line: Option<i64> = row.try_get("end_line")?;
-        let signature: Option<String> = row.try_get("signature")?;
-
-        let base_string = if let Some(sig) = &signature {
-            format!("### {}\nSignature: {}", id, sig)
+    // Use sorted nodes with relevance scores
+    for node in nodes_with_relevance {
+        let base_string = if let Some(sig) = &node.signature {
+            format!("### {}\nSignature: {}", node.id, sig)
         } else {
-            format!("### {}", id)
+            format!("### {}", node.id)
         };
 
         let node_tokens = estimate_tokens(&base_string);
@@ -320,10 +390,10 @@ pub async fn get_dependency_context(
         total_estimated_tokens += node_tokens;
 
         nodes.push(NodeContext {
-            node_type,
-            file_path,
-            line,
-            end_line,
+            node_type: node.node_type,
+            file_path: node.file_path,
+            line: node.line,
+            end_line: node.end_line,
             source_code: None,
             base_string,
         });

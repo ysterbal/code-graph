@@ -105,12 +105,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 println!("Parsing {}...", p);
                 db::clear_file_state(&pool, p).await?;
-                parser::parse_file(p, &code, &checksum, &mut graph)?;
+                let calls = parser::parse_file(p, &code, &checksum, &mut graph)?;
+                // For single file, no cross-file resolution needed
+                info!("Parsed {} with {} unresolved calls", p, calls.len());
             }
         } else {
             eprintln!("Invalid file path provided.");
         }
     } else if target_path.is_dir() {
+        let mut all_unresolved_calls: Vec<code_graph_tool::parser::CallSite> = Vec::new();
+
         for entry in walkdir::WalkDir::new(target_path)
             .into_iter()
             .filter_map(|e| e.ok())
@@ -140,12 +144,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     } else {
                         info!("Parsing {}...", p);
                         db::clear_file_state(&pool, p).await?;
-                        if let Err(e) = parser::parse_file(p, &code, &checksum, &mut graph) {
-                            eprintln!("Failed to parse {}: {}", p, e);
+                        match parser::parse_file(p, &code, &checksum, &mut graph) {
+                            Ok(calls) => all_unresolved_calls.extend(calls),
+                            Err(e) => eprintln!("Failed to parse {}: {}", p, e),
                         }
                     }
                 }
             }
+        }
+
+        // Resolve cross-file calls after all files are parsed
+        // Get file list from the graph since DB hasn't been updated yet
+        let all_files: Vec<String> = graph
+            .node_indices
+            .keys()
+            .filter_map(|id| {
+                if id.contains('.') && !id.contains(':') {
+                    Some(id.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        info!(
+            "Resolving cross-file call edges... ({} unresolved calls, {} files)",
+            all_unresolved_calls.len(),
+            all_files.len()
+        );
+        if let Err(e) = parser::resolve_imports(&mut graph, all_unresolved_calls, &all_files) {
+            warn!("Cross-file resolution warning: {}", e);
         }
     }
     let node_count = graph.nodes.node_count();
