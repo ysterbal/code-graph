@@ -2,4 +2,5 @@
 .mcp.json
 .DS_Store
 *.db
+docs/
 working_documentation

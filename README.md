@@ -1,25 +1,24 @@
 # Code Graph Tool
 
-A local-first CLI tool that creates Knowledge Graphs from codebases using GraphRAG (Retrieval-Augmented Generation) principles. Built in Rust for performance, security, and easy deployment.
+A CLI tool that builds knowledge graphs from source code for Retrieval-Augmented Generation (GraphRAG). It parses codebases to track dependencies, stores the graph locally in SQLite, and provides structured context for LLM prompts.
 
-## 🌟 Features
+## Features
 
-- **📊 Multi-language Support** - Parse Python, Rust, JavaScript/TypeScript, Go, C/C++
-- **🔗 Dependency Tracking** - Track imports, function calls, class inheritance
-- **💾 Local Storage** - SQLite database with incremental updates (checksum-based)
-- **🤖 LLM Integration** - Inject relevant structured context into prompts
-- **🔌 Dual API Support** - MCP Server (Claude/Cursor) + REST API
-- **⚡ Fast & Efficient** - Async runtime, transaction-based DB operations
-- **🔒 Privacy-First** - Local-first design, no data leaves your machine
+- **Multi-language support:** Parse Python, Rust, JavaScript/TypeScript, Go, and C/C++.
+- **Dependency tracking:** Resolve imports, function calls, and class inheritance.
+- **Local storage:** SQLite database with checksum-based incremental updates.
+- **LLM integration:** Inject relevant structured context into prompts.
+- **API support:** Run as an MCP Server (Claude/Cursor) or REST API.
+- **Privacy-focused:** All parsing and graph storage occurs locally.
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Installation
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-org/code-graph-tool.git
-cd code-graph-tool
+git clone https://github.com/your-org/code-graph.git
+cd code-graph
 
 # Build the project
 cargo build --release
@@ -27,7 +26,7 @@ cargo build --release
 
 ### Basic Usage
 
-#### Parse a Codebase and Query
+#### Parse a codebase and query
 
 ```bash
 # Parse and get LLM analysis of a specific function
@@ -37,7 +36,7 @@ cargo run --release -- \
   --prompt "Explain what this function does"
 ```
 
-#### Discovery Mode (Find Functions by Name)
+#### Find functions by name (Discovery Mode)
 
 ```bash
 # Search for functions matching a pattern
@@ -51,7 +50,7 @@ cargo run --release -- \
   --prompt "Analyze this function's error handling"
 ```
 
-#### Configure Context Retrieval
+#### Configure context retrieval
 
 ```bash
 # Customize dependency depth and token limits
@@ -63,7 +62,7 @@ cargo run --release -- \
   --prompt "What are the dependencies of this function?"
 ```
 
-## 🔧 Environment Variables
+## Environment Variables
 
 Configure LLM integration via environment variables:
 
@@ -81,7 +80,7 @@ export OPENAI_API_KEY="your-api-key-here"
 export OPENAI_MODEL="gpt-4o-mini"
 ```
 
-## 📡 Server Modes
+## Server Modes
 
 ### MCP Server (Recommended for Claude/Cursor)
 
@@ -144,10 +143,10 @@ curl -X POST http://localhost:3000/context \
   -d '{"node_id": "src/main.rs:main", "max_depth": 2}'
 ```
 
-## 📚 CLI Reference
+## CLI Reference
 
 ```
-Usage: code-graph-tool [OPTIONS] --path <PATH> [--target <TARGET>]
+Usage: code-graph [OPTIONS] --path <PATH> [--target <TARGET>]
 
 Options:
   -p, --path <PATH>
@@ -178,7 +177,7 @@ Options:
           Print version
 ```
 
-## 🏗️ Architecture
+## Architecture
 
 ### Data Model
 
@@ -205,7 +204,7 @@ Options:
 - **HTTP Client:** Reqwest
 - **API Server:** Axum
 
-## 🧪 Testing
+## Testing
 
 ```bash
 # Run all tests
@@ -218,9 +217,9 @@ cargo test -- --nocapture
 cargo test test_full_parsing_and_querying
 ```
 
-## 🔒 Security
+## Security
 
-This tool is designed with security in mind:
+Security features include:
 
 - **Local-first:** All data stays on your machine
 - **No hardcoded secrets:** API keys from environment variables only
@@ -228,7 +227,7 @@ This tool is designed with security in mind:
 - **Input validation:** Whitelist-based file extension filtering
 - **Safe file access:** Paths controlled by internal graph, not direct user input
 
-## 📝 Supported Languages
+## Supported Languages
 
 | Language | Extensions | Status |
 |----------|-----------|--------|
@@ -240,7 +239,7 @@ This tool is designed with security in mind:
 | C++ | `.cpp`, `.cc`, `.cxx` | ✅ Full |
 | C | `.c`, `.h` | ✅ Full |
 
-## 🛠️ Development
+## Development
 
 ### Build from Source
 
@@ -278,9 +277,7 @@ cargo clean
 rm graphrag.db
 ```
 
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
+## Contributing
 
 1. Fork the repository
 2. Create your feature branch (`git checkout -b feature/amazing-feature`)
@@ -288,21 +285,10 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
 
-## 📄 License
+## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
 
-## 🙏 Acknowledgments
-
-- Tree-sitter for robust multi-language parsing
-- Petgraph for graph data structures
-- SQLx for async database operations
-- The Rust and Open Source community
-
-## 📞 Support
+## Support
 
 For issues, questions, or feature requests, please open an issue on GitHub.
-
----
-
-**Built with ❤️ in Rust**
