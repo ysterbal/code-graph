@@ -1,59 +1,67 @@
 # Code Graph Tool
 
-A CLI tool that builds knowledge graphs from source code for Retrieval-Augmented Generation (GraphRAG). It parses codebases to track dependencies, stores the graph locally in SQLite, and provides structured context for LLM prompts.
+Build knowledge graphs from source code for Retrieval-Augmented Generation (GraphRAG). Parse codebases to track dependencies, store the graph locally in SQLite, and inject structured context into LLM prompts.
 
 ## Features
 
-- **Multi-language support:** Parse Python, Rust, JavaScript/TypeScript, Go, and C/C++.
-- **Dependency tracking:** Resolve imports, function calls, and class inheritance.
-- **Local storage:** SQLite database with checksum-based incremental updates.
-- **LLM integration:** Inject relevant structured context into prompts.
-- **API support:** Run as an MCP Server (Claude/Cursor) or REST API.
-- **Privacy-focused:** All parsing and graph storage occurs locally.
+- **Multi-language support**: Parse Python, Rust, JavaScript/TypeScript, Go, Java, and C/C++
+- **Dependency tracking**: Resolve imports, function calls, and class inheritance
+- **Local storage**: SQLite database with checksum-based incremental updates
+- **LLM integration**: Inject relevant structured context into prompts
+- **Dual API**: MCP Server for Claude/Cursor or REST API for custom integrations
+- **Privacy-focused**: All parsing and graph storage stays on your machine
+
+## Prerequisites
+
+Before you begin, ensure you have:
+
+- Rust 1.70 or later installed
+- An OpenAI API key (or compatible LLM provider)
 
 ## Quick Start
 
 ### Installation
 
+Clone the repository and build the project:
+
 ```bash
-# Clone the repository
 git clone https://github.com/your-org/code-graph.git
 cd code-graph
-
-# Build the project
 cargo build --release
 ```
 
 ### Basic Usage
 
-#### Parse a codebase and query
+Parse a codebase and query a specific function:
 
 ```bash
-# Parse and get LLM analysis of a specific function
 cargo run --release -- \
   --path ./src \
   --target "main.rs:main" \
   --prompt "Explain what this function does"
 ```
 
-#### Find functions by name (Discovery Mode)
+### Discovery Mode
+
+Search for functions by name pattern:
 
 ```bash
-# Search for functions matching a pattern
+# Search only mode
 cargo run --release -- \
   --discover-name "calculate_sum" \
   --search-only
 
-# Use discovery with LLM analysis
+# Discovery with LLM analysis
 cargo run --release -- \
   --discover-name "process_data" \
   --prompt "Analyze this function's error handling"
 ```
 
-#### Configure context retrieval
+### Customize Context Retrieval
+
+Adjust dependency depth and token limits:
 
 ```bash
-# Customize dependency depth and token limits
 cargo run --release -- \
   --path ./src \
   --target "parser.rs:parse_file" \
@@ -62,17 +70,19 @@ cargo run --release -- \
   --prompt "What are the dependencies of this function?"
 ```
 
-## Environment Variables
+## Configuration
 
-Configure LLM integration via environment variables:
+### Environment Variables
+
+Set these environment variables to configure LLM integration:
 
 | Variable | Default | Description |
-|----------|---------|-------------|
+| ---------- | --------- | ------------- |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | LLM API endpoint |
 | `OPENAI_API_KEY` | (required) | API authentication key |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Model to use for analysis |
 
-### Example Setup
+Example setup:
 
 ```bash
 export OPENAI_BASE_URL="https://api.openai.com/v1"
@@ -80,21 +90,37 @@ export OPENAI_API_KEY="your-api-key-here"
 export OPENAI_MODEL="gpt-4o-mini"
 ```
 
+### TOML Configuration
+
+Use a config file for persistent settings. Create `.graphrag.toml`:
+
+```toml
+[database]
+path = "graphrag.db"
+max_connections = 5
+
+[llm]
+base_url = "https://api.openai.com/v1"
+model = "gpt-4o-mini"
+
+[parser]
+max_depth = 2
+max_tokens = 2000
+```
+
+Load with `--config .graphrag.toml`.
+
 ## Server Modes
 
-### MCP Server (Recommended for Claude/Cursor)
+### MCP Server (Claude/Cursor)
 
-Expose the tool as an MCP server for integration with AI clients:
+Expose the tool as an MCP server for AI client integration:
 
 ```bash
 cargo run --release --bin mcp-server
 ```
 
-**Supported Clients:**
-- Claude Desktop
-- Cursor IDE
-- Continue.dev
-- Any MCP-compatible client
+**Supported clients:** Claude Desktop, Cursor IDE, Continue.dev, and any MCP-compatible client.
 
 #### Configure for Claude Desktop
 
@@ -120,7 +146,7 @@ Start a RESTful API server for custom integrations:
 cargo run --release --bin api-server
 ```
 
-**Available Endpoints:**
+**Available endpoints:**
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -156,7 +182,7 @@ Options:
           The target node to fetch context for (e.g., "src/sample.py:main")
 
       --discover-name <NAME>
-          Function or class name to discover (requires --discover-name)
+          Function or class name to discover
 
       --prompt <PROMPT>
           The prompt to send to the LLM [default: ""]
@@ -170,6 +196,9 @@ Options:
   -m, --max-tokens <TOKENS>
           Maximum token limit for context generation [default: 2000]
 
+      --config <CONFIG_FILE>
+          Path to configuration file
+
   -h, --help
           Print help
 
@@ -182,29 +211,54 @@ Options:
 ### Data Model
 
 **Nodes:**
+
 - `File` - Source code files with metadata (path, language, size, checksum)
 - `Function` - Functions/methods with signatures and line numbers
 - `Class` - Class definitions with inheritance information
 - `Stub` - Forward references for unresolved dependencies
 
 **Edges:**
+
 - `Contains` - File contains function/class
 - `Calls` - Function calls another function
 - `Imports` - File imports a module
 - `InheritsFrom` - Class inherits from parent class
 
+**Node ID format:**
+
+- Files: `file_path` (e.g., `src/main.rs`)
+- Functions: `file_path:function_name` (e.g., `src/main.rs:main`)
+- Classes: `file_path:class_name` (e.g., `src/models.py:User`)
+
 ### Tech Stack
 
-- **Language:** Rust 2021 Edition
-- **Async Runtime:** Tokio
-- **CLI Framework:** Clap
-- **Code Parsing:** Tree-sitter (multi-language)
-- **Graph Library:** Petgraph
-- **Database:** SQLx + SQLite
-- **HTTP Client:** Reqwest
-- **API Server:** Axum
+| Category | Technology | Purpose |
+|----------|------------|---------|
+| Language | Rust 2021 Edition | Performance, memory safety |
+| Async Runtime | Tokio | Async/await concurrency |
+| CLI Framework | Clap v4 | Command-line parsing |
+| Code Parsing | Tree-sitter | Multi-language AST extraction |
+| Graph Library | Petgraph v0.6 | Graph data structures |
+| Database | SQLx + SQLite | Local persistence |
+| HTTP Client | Reqwest | LLM API calls |
+| API Server | Axum v0.7 | REST endpoints |
+
+## Supported Languages
+
+| Language | Extensions | Status |
+|----------|------------|--------|
+| Python | `.py` | ✅ Full |
+| Rust | `.rs` | ✅ Full |
+| JavaScript | `.js` | ✅ Full |
+| TypeScript | `.ts`, `.tsx` | ✅ Full |
+| Go | `.go` | ✅ Full |
+| Java | `.java` | ✅ Full |
+| C++ | `.cpp`, `.cc`, `.cxx` | ✅ Full |
+| C | `.c`, `.h` | ✅ Full |
 
 ## Testing
+
+Run the test suite:
 
 ```bash
 # Run all tests
@@ -219,25 +273,13 @@ cargo test test_full_parsing_and_querying
 
 ## Security
 
-Security features include:
+This tool includes several security features:
 
-- **Local-first:** All data stays on your machine
-- **No hardcoded secrets:** API keys from environment variables only
-- **Parameterized queries:** SQL injection prevention
-- **Input validation:** Whitelist-based file extension filtering
-- **Safe file access:** Paths controlled by internal graph, not direct user input
-
-## Supported Languages
-
-| Language | Extensions | Status |
-|----------|-----------|--------|
-| Python | `.py` | ✅ Full |
-| Rust | `.rs` | ✅ Full |
-| JavaScript | `.js` | ✅ Full |
-| TypeScript | `.ts` | ✅ Full |
-| Go | `.go` | ✅ Full |
-| C++ | `.cpp`, `.cc`, `.cxx` | ✅ Full |
-| C | `.c`, `.h` | ✅ Full |
+- **Local-first**: All data stays on your machine
+- **No hardcoded secrets**: API keys come from environment variables only
+- **Parameterized queries**: SQL injection prevention
+- **Input validation**: Whitelist-based file extension filtering
+- **Safe file access**: Paths controlled by internal graph, not direct user input
 
 ## Development
 
@@ -267,28 +309,44 @@ cargo clippy -- -D warnings
 cargo fmt --check
 ```
 
-### Clean Build
+### Maintenance
 
 ```bash
 # Clean build artifacts
 cargo clean
 
-# Remove database (if schema changes)
+# Remove database (when schema changes)
 rm graphrag.db
 ```
+
+## Common Issues
+
+**Database schema changed:** Reset the database and reparse:
+```bash
+rm graphrag.db && cargo run -- --path ./src
+```
+
+**No nodes found:** Parse the codebase first before querying:
+```bash
+cargo run -- --path ./src
+```
+
+**API key required:** Set the `OPENAI_API_KEY` environment variable.
+
+**Parse error for file:** Check file syntax or verify language support in the table above.
 
 ## Contributing
 
 1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
+2. Create your feature branch: `git checkout -b feature/amazing-feature`
+3. Commit your changes: `git commit -m 'Add amazing feature'`
+4. Push to the branch: `git push origin feature/amazing-feature`
 5. Open a Pull Request
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is licensed under the MIT License — see the LICENSE file for details.
 
 ## Support
 
-For issues, questions, or feature requests, please open an issue on GitHub.
+For issues, questions, or feature requests, open an issue on GitHub.

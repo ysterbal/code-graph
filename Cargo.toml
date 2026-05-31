@@ -28,6 +28,8 @@ tiktoken-rs = "0.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 toml = "0.8"
+ndarray = "0.15"
+rand = "0.8"
 
 [[bin]]
 name = "mcp-server"

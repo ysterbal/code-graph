@@ -14,7 +14,7 @@ alwaysApply: true
 # AGENTS.md
 
 > **Version:** 2.0  
-> **Last Updated:** May 10, 2026  
+> **Last Updated:** May 30, 2026  
 
 This file contains authoritative instructions and context for AI agents assisting with the `code-graph-tool` (GraphRAG) project.
 
@@ -26,10 +26,9 @@ A **local-first CLI tool** built in Rust that creates Knowledge Graphs from code
 
 - **Multi-language parsing**: Python, Rust, JavaScript/TypeScript, Go, Java, C/C++
 - **Dependency tracking**: Imports, function calls, class inheritance
-- **Java support**: Classes, methods (including constructors), imports, inheritance
 - **Local-first storage**: SQLite with checksum-based incremental updates
 - **LLM integration**: Context-aware prompts with token budgeting
-- **Dual API support**: MCP Server (Claude/Cursor) + REST API
+- **Dual API**: MCP Server for Claude/Cursor or REST API for custom integrations
 - **Structured logging**: `tracing` for observability
 
 ## 🛠️ Tech Stack
@@ -43,7 +42,7 @@ A **local-first CLI tool** built in Rust that creates Knowledge Graphs from code
 | **Graph Library** | `petgraph` (v0.6) | Graph data structures |
 | **Database** | `sqlx` + SQLite | Local persistence |
 | **HTTP Client** | `reqwest` | LLM API calls |
-| **API Server** | `axum` (v0.7) | REST endpoints |
+| **API Server** | `axum` v0.7 | REST endpoints |
 | **Logging** | `tracing` + `tracing-subscriber` | Structured logging |
 | **Config** | `toml` + `serde` | Configuration management |
 
@@ -87,7 +86,7 @@ echo RUST_LOG=code_graph_tool=debug && cargo run -- ...
 ### Server Modes
 
 ```bash
-# Start MCP server (for Claude/Cursor)
+# Start MCP server for Claude/Cursor
 cargo run --bin mcp-server
 
 # Start REST API server
@@ -100,7 +99,7 @@ cargo run --bin api-server
 # Clean build artifacts
 cargo clean
 
-# Remove database (when schema changes)
+# Remove database when schema changes
 rm graphrag.db
 
 # Check dependencies
@@ -518,23 +517,21 @@ fn estimate_tokens(text: &str) -> usize {
 - [ ] API endpoints tested
 - [ ] Error messages reviewed
 
-## 🐛 Common Issues & Solutions
+## Common Issues
 
-### Issue: "Database schema changed"
+**Database schema changed:** Reset the database and reparse:
+```bash
+rm graphrag.db && cargo run -- --path ./src
+```
 
-**Solution:** `rm graphrag.db && cargo run -- ...`
+**No nodes found:** Parse the codebase first before querying:
+```bash
+cargo run -- --path ./src
+```
 
-### Issue: "No nodes found"
+**API key required:** Set the `OPENAI_API_KEY` environment variable.
 
-**Solution:** Ensure codebase is parsed first with `cargo run -- --path ./src`
-
-### Issue: "API key required"
-
-**Solution:** Set `OPENAI_API_KEY` environment variable
-
-### Issue: "Parse error for file"
-
-**Solution:** Check file syntax or language support in `parser.rs`
+**Parse error for file:** Check file syntax or verify language support.
 
 ## 📚 Related Documentation
 

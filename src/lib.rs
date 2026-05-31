@@ -1,5 +1,6 @@
 pub mod config;
 pub mod db;
+pub mod embeddings;
 pub mod graph;
 pub mod models;
 pub mod parser;

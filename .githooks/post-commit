@@ -1,0 +1,29 @@
+#!/bin/bash
+# Auto-update graph after commit
+
+# Get list of changed files from git
+CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD)
+
+if [ -z "$CHANGED_FILES" ]; then
+    exit 0
+fi
+
+echo "Updating knowledge graph for ${#CHANGED_FILES[@]} changed file(s)..."
+
+# Parse only relevant files (source code)
+RELEVANT_FILES=$(echo "$CHANGED_FILES" | grep -E '\.(py|rs|js|ts|go|java|cpp|c|h)$' || true)
+
+if [ -n "$RELEVANT_FILES" ]; then
+    # Update graph for each changed file
+    echo "$RELEVANT_FILES" | while read -r file; do
+        if [ -f "$file" ]; then
+            echo "Processing: $file"
+            cargo run --release -- --path "$file" --update-incremental
+        fi
+    done
+    echo "✓ Graph updated successfully"
+else
+    echo "No relevant source files changed"
+fi
+
+exit 0

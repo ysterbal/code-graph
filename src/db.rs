@@ -59,6 +59,9 @@ pub async fn init_db(db_url: &str) -> Result<SqlitePool, sqlx::Error> {
     .execute(&pool)
     .await?;
 
+    // Initialize embeddings schema
+    crate::embeddings::storage::init_embeddings_schema(&pool).await?;
+
     Ok(pool)
 }
 
@@ -438,4 +441,110 @@ pub async fn get_dependency_context(
     }
 
     Ok(context_items)
+}
+
+/// Load graph from database into CodeGraph
+pub async fn load_graph_from_db(
+    pool: &SqlitePool,
+    graph: &mut CodeGraph,
+) -> Result<(), sqlx::Error> {
+    info!("Loading graph from database");
+
+    // Load nodes
+    let rows = sqlx::query(
+        r#"
+        SELECT id, node_type, name, file_path, language, size, line, end_line, signature, checksum
+        FROM nodes
+        "#,
+    )
+    .fetch_all(pool)
+    .await?;
+
+    for row in rows {
+        let id: String = row.try_get("id")?;
+        let node_type: String = row.try_get("node_type")?;
+        let name: Option<String> = row.try_get("name")?;
+        let file_path: Option<String> = row.try_get("file_path")?;
+        let language: Option<String> = row.try_get("language")?;
+        let size: Option<i64> = row.try_get("size")?;
+        let line: Option<i64> = row.try_get("line")?;
+        let end_line: Option<i64> = row.try_get("end_line")?;
+        let signature: Option<String> = row.try_get("signature")?;
+        let checksum: Option<String> = row.try_get("checksum")?;
+
+        // Create node based on type
+        match node_type.as_str() {
+            "File" => {
+                if let (Some(path), Some(lang), Some(sz)) = (file_path, language, size) {
+                    let file_node = crate::models::FileNode {
+                        path,
+                        language: lang,
+                        size: sz,
+                        checksum: checksum.unwrap_or_default(),
+                    };
+                    graph.add_file(file_node);
+                }
+            }
+            "Function" => {
+                if let (Some(fp), Some(ln), Some(el)) = (file_path, line, end_line) {
+                    let func_node = crate::models::FunctionNode {
+                        file_path: fp,
+                        name: name.unwrap_or_default(),
+                        line: ln as usize,
+                        end_line: el as usize,
+                        signature,
+                    };
+                    graph.add_function(func_node);
+                }
+            }
+            "Class" => {
+                if let (Some(fp), Some(ln), Some(el)) = (file_path, line, end_line) {
+                    let class_node = crate::models::ClassNode {
+                        file_path: fp,
+                        name: name.unwrap_or_default(),
+                        line: ln as usize,
+                        end_line: el as usize,
+                    };
+                    graph.add_class(class_node);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Load edges
+    let edge_rows = sqlx::query(
+        r#"
+        SELECT source_id, target_id, relation
+        FROM edges
+        "#,
+    )
+    .fetch_all(pool)
+    .await?;
+
+    for row in edge_rows {
+        let source_id: String = row.try_get("source_id")?;
+        let target_id: String = row.try_get("target_id")?;
+        let relation: String = row.try_get("relation")?;
+
+        // Ensure nodes exist
+        graph.add_node_if_missing(&source_id);
+        graph.add_node_if_missing(&target_id);
+
+        // Add edge based on relation type
+        match relation.as_str() {
+            "Calls" => graph.add_call_edge(&source_id, &target_id),
+            "Contains" => graph.add_contains_edge(&source_id, &target_id),
+            "Imports" => graph.add_import_edge(&source_id, &target_id),
+            "InheritsFrom" => graph.add_inherits_edge(&source_id, &target_id),
+            _ => {}
+        }
+    }
+
+    info!("Loaded {} nodes and {} edges from database",
+        graph.nodes.node_count(),
+        graph.nodes.edge_count()
+    );
+
+    Ok(())
 }
