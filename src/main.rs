@@ -1,14 +1,18 @@
-use code_graph_tool::{config, db, graph, parser};
+use code_graph_tool::{ config, db, embeddings, graph, parser };
 
 mod llm;
 
-use clap::Parser;
+use clap::{ Parser, Subcommand };
 use graph::CodeGraph;
-use tracing::{debug, info, warn, Level};
+use petgraph::visit::EdgeRef;
+use tracing::{ debug, info, warn, Level };
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
+    #[command(subcommand)]
+    command: Option<Commands>,
+
     /// The path to a file or directory to parse
     #[arg(short, long, default_value = "src")]
     path: String,
@@ -40,20 +44,218 @@ struct Args {
     /// Path to configuration file (optional)
     #[arg(long = "config")]
     config_file: Option<String>,
+
+    /// Incremental update mode (for git hook integration)
+    #[arg(long = "update-incremental")]
+    update_incremental: bool,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Update graph with only changed files (for git hook integration)
+    UpdateIncremental {
+        #[arg(long)]
+        update_incremental: bool,
+    },
+
+    /// Train entity and relation embeddings for semantic search
+    TrainEmbeddings {
+        /// Embedding dimension (64-256)
+        #[arg(short, long, default_value_t = 128)]
+        dimension: usize,
+
+        /// Number of training epochs
+        #[arg(short, long, default_value_t = 300)]
+        epochs: usize,
+
+        /// Learning rate (use 0.005-0.01 for best results)
+        #[arg(long, default_value_t = 0.005)]
+        learning_rate: f32,
+
+        /// Margin for loss function
+        #[arg(long, default_value_t = 4.0)]
+        margin: f32,
+
+        /// Number of negative samples per training example
+        #[arg(long, default_value_t = 10)]
+        negative_count: usize,
+
+        /// Warmup epochs with linearly increasing learning rate
+        #[arg(long, default_value_t = 10)]
+        warmup_epochs: usize,
+    },
+
+    /// Semantic search for code entities using embeddings
+    SemanticSearch {
+        /// Query string (natural language)
+        #[arg(short, long)]
+        query: String,
+
+        /// Number of results to return
+        #[arg(short, long, default_value_t = 10)]
+        top_k: usize,
+    },
+
+    /// Predict likely dependencies for an entity
+    PredictLinks {
+        /// Entity ID to find predictions for (e.g., "src/main.rs:main")
+        entity_id: String,
+
+        /// Type of prediction: tail, relation, or both
+        #[arg(short, long, default_value = "tail")]
+        prediction_type: String,
+
+        /// Number of predictions to return
+        #[arg(short, long, default_value_t = 5)]
+        top_k: usize,
+    },
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Initialize tracing subscriber for structured logging
-    tracing_subscriber::fmt()
+    tracing_subscriber
+        ::fmt()
         .with_max_level(Level::INFO)
         .with_env_filter(
-            tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("code_graph_tool=info".parse()?),
+            tracing_subscriber::EnvFilter
+                ::from_default_env()
+                .add_directive("code_graph_tool=info".parse()?)
         )
         .init();
 
     let args = Args::parse();
+
+    // Handle subcommands first
+    if let Some(command) = args.command {
+        match command {
+            Commands::TrainEmbeddings {
+                dimension,
+                epochs,
+                learning_rate,
+                margin,
+                negative_count,
+                warmup_epochs,
+            } => {
+                info!("Training embeddings with dimension={}, epochs={}", dimension, epochs);
+
+                // Load configuration
+                let config = if let Some(ref config_path) = args.config_file {
+                    config::Config::from_file(config_path)?
+                } else {
+                    config::Config::from_env()
+                };
+
+                let db_url = config.db_url();
+                let pool = db::init_db(&db_url).await?;
+
+                // Load existing graph from database
+                let mut graph = CodeGraph::new();
+                db::load_graph_from_db(&pool, &mut graph).await?;
+
+                // Create training config
+                let training_config = embeddings::TrainingConfig {
+                    dimension,
+                    learning_rate,
+                    margin,
+                    epochs,
+                    negative_count,
+                    batch_size: 256,
+                    warmup_epochs,
+                };
+
+                // Train embeddings
+                let metrics = embeddings::trainer::train_transe(
+                    &pool,
+                    &graph,
+                    training_config
+                ).await?;
+
+                println!("\n=== Training Complete ===");
+                println!("Final Loss: {:.4}", metrics.loss_history.last().unwrap_or(&0.0));
+                println!("MRR: {:.4}", metrics.mrr_score);
+                println!("Hits@1: {:.4}", metrics.hits_at_1);
+                println!("Hits@10: {:.4}", metrics.hits_at_10);
+            }
+
+            Commands::SemanticSearch { query, top_k } => {
+                info!("Performing semantic search for: {}", query);
+
+                // Load configuration
+                let config = if let Some(ref config_path) = args.config_file {
+                    config::Config::from_file(config_path)?
+                } else {
+                    config::Config::from_env()
+                };
+
+                let db_url = config.db_url();
+                let pool = db::init_db(&db_url).await?;
+
+                // Generate query embedding
+                let query_embedding = embeddings::query::generate_query_embedding(&query, 128);
+
+                // Perform semantic search
+                let results = embeddings::query::semantic_search(
+                    &pool,
+                    &query_embedding,
+                    top_k
+                ).await?;
+
+                println!("\n=== Semantic Search Results ===\n");
+                println!("Query: \"{}\"\n", query);
+
+                if results.is_empty() {
+                    println!("No results found. Try training embeddings first:");
+                    println!("  cargo run -- train-embeddings");
+                } else {
+                    for (entity_id, entity_type, similarity) in &results {
+                        println!("[{:>6.2}%] {} ({})", similarity * 100.0, entity_id, entity_type);
+                    }
+                }
+            }
+
+            Commands::PredictLinks { entity_id, prediction_type, top_k } => {
+                info!("Predicting links for: {}", entity_id);
+
+                // Load configuration
+                let config = if let Some(ref config_path) = args.config_file {
+                    config::Config::from_file(config_path)?
+                } else {
+                    config::Config::from_env()
+                };
+
+                let db_url = config.db_url();
+                let pool = db::init_db(&db_url).await?;
+
+                // Load trained model
+                let mut model = graph::CodeGraph::new();
+                db::load_graph_from_db(&pool, &mut model).await?;
+
+                // For now, just show entities and relations available
+                println!("\n=== Available Entities ===");
+                for node_idx in model.nodes.node_indices() {
+                    let node_data = &model.nodes[node_idx];
+                    if node_data.id() == entity_id || node_data.file_path() == entity_id {
+                        println!("  {} ({})", node_data.id(), node_data.node_type());
+                    }
+                }
+
+                println!("\n=== Available Relations ===");
+                for edge in model.nodes.edge_references() {
+                    let relation = model.nodes[edge.target()].node_type();
+                    println!("  {:?}", relation);
+                }
+
+                println!("\n💡 Tip: Train embeddings first for link prediction:");
+                println!("  cargo run -- train-embeddings --dimension 128");
+            }
+
+            Commands::UpdateIncremental { update_incremental } => {
+                info!("Updating graph incrementally for changed files...");
+            }
+        }
+        return Ok(());
+    }
 
     info!("Initializing GraphRAG tool");
 
@@ -67,7 +269,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     info!(
         "Configuration loaded: max_depth={}, max_tokens={}",
-        config.parser.max_depth, config.parser.max_tokens
+        config.parser.max_depth,
+        config.parser.max_tokens
     );
 
     // Setup SQLite DB connection pool
@@ -115,14 +318,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else if target_path.is_dir() {
         let mut all_unresolved_calls: Vec<code_graph_tool::parser::CallSite> = Vec::new();
 
-        for entry in walkdir::WalkDir::new(target_path)
+        for entry in walkdir::WalkDir
+            ::new(target_path)
             .into_iter()
-            .filter_map(|e| e.ok())
-        {
+            .filter_map(|e| e.ok()) {
             let path = entry.path();
             let valid_exts = ["py", "rs", "js", "ts", "go", "cpp", "cc", "cxx", "c", "h"];
-            if path.is_file()
-                && path
+            if
+                path.is_file() &&
+                path
                     .extension()
                     .and_then(|e| e.to_str())
                     .is_some_and(|ext| valid_exts.contains(&ext))
@@ -155,15 +359,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         // Resolve cross-file calls after all files are parsed
         // Get file list from the graph since DB hasn't been updated yet
-        let all_files: Vec<String> = graph
-            .node_indices
+        let all_files: Vec<String> = graph.node_indices
             .keys()
             .filter_map(|id| {
-                if id.contains('.') && !id.contains(':') {
-                    Some(id.clone())
-                } else {
-                    None
-                }
+                if id.contains('.') && !id.contains(':') { Some(id.clone()) } else { None }
             })
             .collect();
 
@@ -212,9 +411,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             &pool,
             target_node,
             config.parser.max_depth,
-            config.parser.max_tokens,
-        )
-        .await?;
+            config.parser.max_tokens
+        ).await?;
         let context_string = context_items.join("\n\n");
 
         let user_prompt = if args.prompt.is_empty() {
@@ -231,8 +429,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Phase 3: Fetch context and send to LLM
-    let target_node = args
-        .target
+    let target_node = args.target
         .as_ref()
         .ok_or("--target is required unless using --discover-name")?;
     info!("Fetching dependency context for: {}", target_node);
@@ -241,9 +438,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &pool,
         target_node,
         config.parser.max_depth,
-        config.parser.max_tokens,
-    )
-    .await?;
+        config.parser.max_tokens
+    ).await?;
     let context_string = context_items.join("\n\n");
 
     let user_prompt = args.prompt;
