@@ -93,14 +93,6 @@ impl TransEModel {
         sum.sqrt()
     }
 
-    /// Compute L1 distance between two vectors
-    fn l1_distance(&self, a: &[f32], b: &[f32]) -> f32 {
-        a.iter()
-            .zip(b.iter())
-            .map(|(x, y)| (x - y).abs())
-            .sum()
-    }
-
     /// Add two vectors element-wise
     fn add_vector(&self, a: &[f32], b: &[f32]) -> Vec<f32> {
         a.iter()

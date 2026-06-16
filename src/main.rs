@@ -214,7 +214,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
 
-            Commands::PredictLinks { entity_id, prediction_type, top_k } => {
+            Commands::PredictLinks { entity_id, prediction_type: _, top_k: _ } => {
                 info!("Predicting links for: {}", entity_id);
 
                 // Load configuration
@@ -250,7 +250,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("  cargo run -- train-embeddings --dimension 128");
             }
 
-            Commands::UpdateIncremental { update_incremental } => {
+            Commands::UpdateIncremental { update_incremental: _ } => {
                 info!("Updating graph incrementally for changed files...");
             }
         }

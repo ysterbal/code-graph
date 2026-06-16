@@ -2,7 +2,7 @@
 //!
 //! Uses self-adversarial negative sampling for efficient training
 
-use crate::embeddings::{trans_e::{initialize_embedding, initialize_from_code, TransEModel}, TrainingConfig};
+use crate::embeddings::trans_e::{initialize_embedding, initialize_from_code, TransEModel};
 use crate::graph::CodeGraph;
 use petgraph::visit::EdgeRef;
 use rand::Rng;
@@ -201,16 +201,6 @@ fn train_epoch_with_lr(
     total_loss / shuffled.len() as f32
 }
 
-/// Train one epoch with default learning rate (backward compatibility)
-fn train_epoch(
-    model: &mut TransEModel,
-    triples: &[(String, String, String)],
-    rng: &mut rand::rngs::ThreadRng,
-    config: &crate::embeddings::TrainingConfig,
-) -> f32 {
-    train_epoch_with_lr(model, triples, rng, config, config.learning_rate)
-}
-
 /// Sample negative examples using self-adversarial sampling
 fn sample_negatives<R: Rng>(
     rng: &mut R,
@@ -281,7 +271,7 @@ fn compute_adversarial_loss(
     }
 
     // Weighted negative loss with clipping
-    for ((score, neg), weight) in scores.into_iter().zip(weights.into_iter()) {
+    for ((score, _neg), weight) in scores.into_iter().zip(weights.into_iter()) {
         let clipped_score = score.clamp(-1e6, 1e6);
         loss += weight * (-clipped_score + margin).max(0.0);
     }
@@ -353,7 +343,7 @@ fn update_embeddings(
 }
 
 /// Evaluate link prediction performance
-fn evaluate(model: &TransEModel, test_triples: &[(String, String, String)], negative_count: usize) -> EvaluationMetrics {
+fn evaluate(model: &TransEModel, test_triples: &[(String, String, String)], _negative_count: usize) -> EvaluationMetrics {
     let mut reciprocal_ranks = Vec::new();
     let mut hits_at_1 = 0;
     let mut hits_at_10 = 0;

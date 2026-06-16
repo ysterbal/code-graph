@@ -225,9 +225,11 @@ mod tests {
 
     #[test]
     fn test_config_from_env() {
-        std::env::set_var("OPENAI_BASE_URL", "https://custom.api.com/v1");
-        std::env::set_var("OPENAI_MODEL", "gpt-4");
-        std::env::set_var("GRAPH_RAG_MAX_DEPTH", "3");
+        unsafe {
+            std::env::set_var("OPENAI_BASE_URL", "https://custom.api.com/v1");
+            std::env::set_var("OPENAI_MODEL", "gpt-4");
+            std::env::set_var("GRAPH_RAG_MAX_DEPTH", "3");
+        }
 
         let config = Config::from_env();
 
@@ -236,9 +238,11 @@ mod tests {
         assert_eq!(config.parser.max_depth, 3);
 
         // Cleanup
-        std::env::remove_var("OPENAI_BASE_URL");
-        std::env::remove_var("OPENAI_MODEL");
-        std::env::remove_var("GRAPH_RAG_MAX_DEPTH");
+        unsafe {
+            std::env::remove_var("OPENAI_BASE_URL");
+            std::env::remove_var("OPENAI_MODEL");
+            std::env::remove_var("GRAPH_RAG_MAX_DEPTH");
+        }
     }
 
     #[test]

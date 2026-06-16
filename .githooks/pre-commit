@@ -1,0 +1,14 @@
+#!/bin/bash
+# Run impact analysis before committing
+
+# Check for dependency cycles (if graph-checker exists)
+if cargo check --release --bin code-graph-tool 2>/dev/null; then
+    echo "✓ Code compiles successfully"
+else
+    echo "❌ Compilation errors detected!"
+    echo "Fix errors before committing"
+    exit 1
+fi
+
+echo "✓ Pre-commit checks passed"
+exit 0

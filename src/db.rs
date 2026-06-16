@@ -461,7 +461,7 @@ pub async fn load_graph_from_db(
     .await?;
 
     for row in rows {
-        let id: String = row.try_get("id")?;
+        let _id: String = row.try_get("id")?;
         let node_type: String = row.try_get("node_type")?;
         let name: Option<String> = row.try_get("name")?;
         let file_path: Option<String> = row.try_get("file_path")?;
